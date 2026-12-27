@@ -9,8 +9,9 @@ Consumers can use the same offsets on the twin without translation.
 Consumer group commits stay on the original cluster, so save and apply
 those offsets separately when switching clusters.
 
-## Downloads
+## Documentation and downloads
 
+- [Documentation](https://peick.github.io/kafka-twin/) — setup, configuration, verification, and failover
 - [kafka-twin executable](https://github.com/peick/kafka-twin/releases/latest/download/kafka-twin)
 - [User guide (HTML)](https://github.com/peick/kafka-twin/releases/latest/download/user-guide.html) — download and open in a browser
 - [All releases](https://github.com/peick/kafka-twin/releases) · [Changelog](CHANGELOG.md)
