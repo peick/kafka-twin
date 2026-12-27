@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Connect two Kafka clusters with kafka-twin, start replication, and verify records at their original offsets.">
+  <title>kafka-twin user guide</title>
+  <style>
+    :root {
+      --ink: #152f32;
+      --muted: #52696a;
+      --line: #d7e2df;
+      --tint: #f3f7f6;
+      --green: #08664f;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1.5rem; }
+    body {
+      margin: 0;
+      background: white;
+      color: #314649;
+      font: 1rem/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
+      overflow-wrap: anywhere;
+    }
+    a { color: var(--green); text-underline-offset: .2em; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 3px solid #2585cd; outline-offset: 3px; }
+    button, summary { cursor: pointer; font: inherit; }
+    button { border: 1px solid var(--line); background: white; border-radius: .4rem; color: var(--ink); }
+    [hidden] { display: none !important; }
+    .skip { position: absolute; top: -5rem; left: 1rem; padding: .5rem; background: white; z-index: 3; }
+    .skip:focus { top: .5rem; }
+    .wrap { width: min(100% - 4rem, 70rem); margin-inline: auto; }
+    header { border-bottom: 1px solid var(--line); }
+    header .wrap, .brand, .actions, .actions > * { display: flex; align-items: center; }
+    header .wrap { justify-content: space-between; min-height: 4.5rem; }
+    .brand { gap: .7rem; color: var(--ink); text-decoration: none; }
+    .brand b { font-size: 1.27rem; letter-spacing: -.045em; }
+    .brand span { border-left: 1px solid var(--line); padding-left: .85rem; color: var(--muted); }
+    .actions { gap: 1.5rem; }
+    .actions > * { gap: .5rem; font-size: .88rem; font-weight: 600; text-decoration: none; }
+    .actions button { padding: .4rem .8rem; }
+    .actions button:hover { background: var(--tint); }
+    .actions a:hover { text-decoration: underline; }
+    .layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: clamp(2rem, 6vw, 5rem); }
+    nav {
+      position: sticky;
+      top: 0;
+      align-self: start;
+      max-height: 100vh;
+      overflow-y: auto;
+      padding: 2.8rem 1.65rem 2rem 0;
+      border-right: 1px solid var(--line);
+    }
+    nav summary { display: none; }
+    nav b {
+      display: block;
+      margin: 0 0 .45rem .8rem;
+      color: var(--muted);
+      font: bold .76rem/1.5 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: .09em;
+    }
+    nav a + b { margin-top: 1.55rem; }
+    nav a {
+      display: block;
+      padding: .4rem .7rem;
+      border-left: 3px solid transparent;
+      border-radius: 0 .35rem .35rem 0;
+      font-size: .92rem;
+      color: inherit;
+      text-decoration: none;
+    }
+    nav a:hover { background: var(--tint); }
+    nav a[aria-current] { border-color: var(--green); color: var(--green); background: #e8f5ef; font-weight: 650; }
+    main { min-width: 0; padding: 2.7rem 0; }
+    section + section, footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 2.5rem; }
+    h1, h2, h3, strong, th { color: var(--ink); }
+    h1, h2, h3 { line-height: 1.2; margin: 0 0 .8rem; text-wrap: balance; }
+    h1 { font-size: clamp(2.15rem, 4vw, 3.15rem); letter-spacing: -.055em; }
+    h2 { font-size: clamp(1.7rem, 3vw, 2.1rem); letter-spacing: -.04em; }
+    h3, #overview h2 { font-size: 1.22rem; letter-spacing: -.02em; margin: 1.8rem 0 .6rem; }
+    p { margin: .75rem 0; }
+    .lead { font-size: 1.18rem; line-height: 1.55; }
+    ul, ol { margin: .8rem 0; padding-left: 1.35rem; }
+    li { padding-left: .24rem; margin: .55rem 0; }
+    li::marker { color: var(--green); font-weight: 650; }
+    code, samp, kbd, pre { font-family: var(--mono); }
+    code, kbd { font-size: .89em; background: #eff4f2; color: #154e43; border-radius: .26rem; padding: .1em .26em; }
+    kbd { border: 1px solid var(--line); border-bottom-width: 2px; white-space: nowrap; }
+    pre {
+      display: flex;
+      align-items: flex-start;
+      gap: .75rem;
+      white-space: pre-wrap;
+      font-size: .875rem;
+      line-height: 1.6;
+      border-radius: .55rem;
+      margin: 1rem 0;
+      padding: 1rem 1.15rem;
+      background: var(--tint);
+    }
+    pre:has(code) { background: #142e31; color: #f1faf6; }
+    pre code, pre samp { flex: 1; min-width: 0; background: none; color: inherit; padding: 0; font-size: inherit; }
+    pre button {
+      color: #def6eb;
+      background: #142e31;
+      border-color: #547471;
+      font: 600 .78rem/1.6 system-ui, sans-serif;
+      min-width: 4rem;
+      padding: .18rem .5rem;
+      margin: -.25rem -.35rem -.25rem 0;
+    }
+    pre button:hover { background: #2b504e; }
+    .warning {
+      margin: 1.25rem 0;
+      padding: 1rem 1.2rem;
+      border-left: 4px solid #ca761a;
+      border-radius: 0 .5rem .5rem 0;
+      background: #fff6e6;
+      color: #603e1b;
+    }
+    .warning strong { color: #663603; }
+    figure { margin: 1.5rem 0; }
+    .tracks {
+      background: radial-gradient(#ffffff17 .8px, transparent .9px) 0 0 / 12px 12px #123d3c;
+      border-radius: .85rem;
+      color: #eef9f4;
+      padding: 1.35rem clamp(1rem, 4vw, 2.5rem) 1.7rem;
+    }
+    .track-title { font: .85rem/1.5 var(--mono); margin-bottom: 1rem; color: #c3e6dc; }
+    .track {
+      display: grid;
+      grid-template-columns: .65fr repeat(3, 1fr);
+      align-items: center;
+      gap: .9rem;
+      font-weight: 650;
+    }
+    .track + .track { margin-top: 1.65rem; }
+    .track span {
+      position: relative;
+      text-align: center;
+      font: 600 1rem/1.5 var(--mono);
+      padding: .55rem 0;
+      border: 1px solid #65918a;
+      border-radius: .45rem;
+      background: #214f4c;
+    }
+    .track small { display: block; font-size: .75rem; font-weight: 400; }
+    .track .selected { color: #133b31; background: #b6f1cc; border-color: #b6f1cc; }
+    .track + .track span::before {
+      content: "";
+      position: absolute;
+      height: 1.65rem;
+      left: 50%;
+      bottom: 100%;
+      border-left: 2px dotted #a7cfbe;
+    }
+    .track + .track .selected::before { border-left: 2px solid #b6f1cc; }
+    figcaption { margin-top: .65rem; font-size: .92rem; color: var(--muted); }
+    .offset-chart {
+      display: grid;
+      grid-template-columns: auto minmax(0, 9fr) minmax(0, 1fr);
+      align-items: center;
+      row-gap: .65rem;
+      font-size: .92rem;
+    }
+    .offset-chart > b { margin-right: 1.25rem; }
+    .axis { grid-column: 2 / -1; display: flex; justify-content: space-between; font-size: .8rem; }
+    .axis span + span { text-align: right; }
+    .axis b { display: block; font-family: var(--mono); }
+    .bar {
+      border: 1px solid #65918a;
+      font-weight: 600;
+      line-height: 2.4;
+      text-align: center;
+      border-radius: .35rem 0 0 .35rem;
+    }
+    .retained { grid-column: span 2; background: #245956; border-radius: .35rem; }
+    .fillers {
+      background: repeating-linear-gradient(120deg, #ffe1a3 0 6px, #ffedc9 6px 12px);
+      color: #583408;
+      border-color: #ffe1a3;
+    }
+    .trimmed { border-style: dashed; color: #c3e6dc; }
+    .bar.tail { border-radius: 0 .35rem .35rem 0; align-self: stretch; }
+    .copied { background: #b6f1cc; color: #133b31; border-color: #b6f1cc; }
+    .boundary {
+      grid-column: 2;
+      justify-self: end;
+      margin-top: -.65rem;
+      padding: .6rem .65rem 0 0;
+      text-align: right;
+      border-right: 2px solid;
+      color: #b6f1cc;
+    }
+    .boundary b { font-family: var(--mono); }
+    table { border-spacing: 0; width: 100%; margin: 1rem 0; font-size: .94rem; line-height: 1.55; text-align: left; }
+    th, td { vertical-align: top; padding: .7rem .75rem; border-bottom: 1px solid var(--line); }
+    thead th { background: var(--tint); font-size: .88rem; }
+    tbody th { width: 28%; font-weight: 600; }
+    table code { background: none; padding: 0; }
+    .config-links { display: flex; flex-wrap: wrap; gap: .3rem 1.25rem; font-size: .92rem; }
+    #configuration { container-type: inline-size; }
+    #configuration table { table-layout: fixed; }
+    #configuration th, #configuration td { padding-inline: .5rem; }
+    #configuration thead th:first-child { width: 47%; }
+    #configuration thead th:nth-child(2) { width: 17%; }
+    #configuration tbody th { width: auto; }
+    #configuration th code, #configuration th small { display: block; }
+    #configuration th small, .env { color: var(--muted); font-size: .79rem; font-weight: 400; }
+    .env { user-select: all; }
+    .env + code { margin-top: .5rem; }
+    footer { display: flex; justify-content: space-between; color: var(--muted); padding-top: 1rem; font-size: .88rem; }
+    @media screen and (max-width: 54rem) {
+      html { scroll-padding-top: 3.5rem; }
+      .wrap { width: min(100% - 2.5rem, 44rem); }
+      .layout { display: block; }
+      header .wrap { min-height: 3.8rem; }
+      nav { background: white; padding: 0; border-right: 0; border-bottom: 1px solid var(--line); z-index: 2; max-height: 80vh; }
+      nav summary { display: list-item; padding: .6rem .25rem; font-weight: 600; color: var(--green); }
+      nav details[open] { padding-bottom: 1rem; }
+      main { padding-top: 1.8rem; }
+      section + section { margin-top: 2.5rem; padding-top: 2rem; }
+    }
+    @media screen and (max-width: 36rem) {
+      .actions a, .actions button span { display: none; }
+      .brand { gap: .4rem; }
+      .brand span { padding-left: .55rem; font-size: .875rem; }
+      .actions button { padding: .4rem; }
+      .lead { font-size: 1.07rem; }
+      .tracks { padding: 1rem .7rem; }
+      .track { gap: .35rem; font-size: .81rem; grid-template-columns: 3rem repeat(3, 1fr); }
+      .track span { font-size: clamp(.66rem, 3vw, .88rem); }
+      .track small { font-size: .65rem; }
+      .offset-chart { font-size: clamp(.7rem, 3vw, .84rem); }
+      .offset-chart > b { margin-right: .4rem; }
+      .axis, .boundary { font-size: clamp(.64rem, 2.8vw, .8rem); }
+      .copied { display: grid; place-items: center; font: bold .65rem/1.2 var(--mono); white-space: nowrap; border: 0; }
+      pre { display: block; font-size: .8rem; padding: .8rem; }
+      pre button { margin: .7rem 0 0 auto; display: block; min-height: 2rem; }
+      table, tbody, tr, td, tbody th { display: block; width: auto; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      tbody th { background: var(--tint); border: 0; }
+    }
+    @media screen {
+      @container (max-width: 49rem) {
+        #configuration table, #configuration tbody { display: block; }
+        #configuration thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        #configuration tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+        #configuration tbody th, #configuration td:first-of-type { background: var(--tint); border: 0; }
+        #configuration td:first-of-type::before { content: "Default: "; color: var(--muted); font-size: .88rem; }
+        #configuration td:last-child { grid-column: 1 / -1; }
+      }
+      @container (max-width: 36rem) {
+        #configuration tr { display: block; }
+        #configuration tbody th, #configuration td { display: block; }
+        #configuration td:first-of-type { padding-top: 0; }
+      }
+    }
+    @media screen and (max-width: 54rem) and (scripting: none) {
+      nav { position: static; max-height: none; }
+    }
+    @media print {
+      @page {
+        margin: 16mm;
+        @bottom-left { content: "kafka-twin  /  User guide"; font: 9pt sans-serif; color: #52696a; }
+        @bottom-right { content: counter(page); font: 9pt sans-serif; color: #52696a; }
+      }
+      body { color: #111; font-size: 10pt; line-height: 1.42; }
+      .skip, nav, .actions, button, footer, .config-links { display: none; }
+      .wrap, main { width: auto; padding: 0; }
+      .layout, pre { display: block; }
+      header .wrap { min-height: 0; padding-bottom: .6rem; }
+      h1 { font-size: 23pt; margin-top: .8rem; }
+      h2 { font-size: 18pt; }
+      h3, #overview h2 { font-size: 13pt; margin-top: .85rem; }
+      .lead { font-size: 11pt; }
+      h1, h2, h3, thead { break-after: avoid; }
+      pre, li, tr, .warning, figure { break-inside: avoid; }
+      p, ul, ol, table, figure, .warning, pre { margin-block: .55rem; }
+      section + section { break-before: page; margin: 0; padding: 0; border: 0; }
+      #handoff, #commands { break-before: auto; margin-top: 1.2rem; }
+      #configuration { container-type: normal; }
+      #configuration, #seeding { font-size: 9.5pt; line-height: 1.3; }
+      #configuration :is(p, pre, table), #seeding :is(p, pre, figure) { margin-block: .4rem; }
+      #configuration h3, #seeding h3 { margin: .65rem 0 .4rem; font-size: 12pt; }
+      #configuration pre, #seeding pre { padding-block: .35rem; line-height: 1.3; }
+      #configuration :is(#replication, #fetch) { break-before: page; margin-top: 0; }
+      #configuration thead th:first-child { width: 40%; }
+      #configuration thead th:nth-child(2) { width: 13%; }
+      #configuration table[aria-labelledby="logging"] thead th:nth-child(2) { width: 17%; }
+      #configuration table[aria-labelledby="producer"] thead th:first-child { width: 46%; }
+      #configuration th, #configuration td, #commands th, #commands td { padding: .25rem .3rem; line-height: 1.26; }
+      #configuration tbody th { line-height: 1.15; }
+      #configuration th small, .env { font-size: 7.6pt; color: #333; }
+      .env + code { margin-top: .2rem; }
+      a { color: inherit; text-decoration: none; }
+      .tracks, .track span, .track .selected, .track-title, .warning, code, pre, pre:has(code), kbd {
+        color: #111;
+        background: none;
+        border-color: #888;
+      }
+      .track .selected { outline: 1.5pt solid; }
+      .tracks, pre { border: 1px solid #aaa; padding: .55rem; }
+      .offset-chart { font-size: 9pt; row-gap: .3rem; }
+      .axis { font-size: 8pt; }
+      .bar, .boundary { background: none; color: #111; border-color: #888; line-height: 1.6; }
+      .boundary { margin-top: -.3rem; padding-top: .2rem; }
+      .copied { outline: 1.5pt solid; }
+      table, thead th, figcaption { font-size: 9pt; line-height: 1.4; }
+      th, td { padding: .35rem .45rem; }
+      pre { font-size: 8.5pt; line-height: 1.4; }
+    }
+  </style>
+</head>
+<body id="top">
+  <a class="skip" href="#overview">Skip to the guide</a>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="#top">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#115749"/>
+          <path d="M8 9v14m8-14v14m8-14v14" stroke="#85b5a3" stroke-width="2"/>
+          <path d="M5.5 10h21M5.5 22h21" stroke="#fff" stroke-width="5" stroke-dasharray="5 3"/>
+          <path d="M16 7v18" stroke="#a9f3c4" stroke-width="5"/>
+        </svg>
+        <b>kafka-twin</b><span>User guide</span>
+      </a>
+      <div class="actions">
+        <a href="#commands">Commands</a>
+        <button id="print" type="button" aria-label="Print guide" hidden>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M5 6V2h10v4M5 15H2V6h16v9h-3M5 11h10v7H5zM14 8.5h2"/>
+          </svg>
+          <span>Print guide</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <nav aria-label="Guide contents">
+      <details open>
+        <summary>Contents</summary>
+        <b>Get started</b>
+        <a href="#overview">Overview</a>
+        <a href="#quick-start">Quick start</a>
+        <b>Operations</b>
+        <a href="#topic-checks">Topic checks</a>
+        <a href="#seeding">Large offsets</a>
+        <a href="#monitoring">Monitoring</a>
+        <a href="#handoff">Restarts &amp; failover</a>
+        <b>Reference</b>
+        <a href="#configuration">Configuration</a>
+        <a href="#commands">Commands</a>
+      </details>
+    </nav>
+    <main>
+      <section id="overview">
+        <h1>Replicate Kafka topics</h1>
+        <p class="lead">kafka-twin copies records from a source Kafka cluster to a second cluster, the <strong>twin</strong>. Each record keeps its topic name, partition, and offset.</p>
+        <figure>
+          <div class="tracks" aria-hidden="true">
+            <div class="track-title">orders &nbsp;/&nbsp; partition 0</div>
+            <div class="track">
+              Source
+              <span><small>offset 0</small>order-01</span>
+              <span class="selected"><small>offset 1</small>order-02</span>
+              <span><small>offset 2</small>order-03</span>
+            </div>
+            <div class="track">
+              Twin
+              <span><small>offset 0</small>order-01</span>
+              <span class="selected"><small>offset 1</small>order-02</span>
+              <span><small>offset 2</small>order-03</span>
+            </div>
+          </div>
+          <figcaption>On both clusters, <code>order-02</code> is at offset 1 in partition 0. <a href="#consumers">Consumer-group commits</a> stay on their original cluster.</figcaption>
+        </figure>
+
+        <aside class="warning"><strong>Allow only one writer per twin partition.</strong> Keep application producers on the source. Stop <code>catchup</code> and wait for it to exit before starting <code>serve</code>.</aside>
+
+        <h2>Before you start</h2>
+        <ul>
+          <li><strong>Permissions.</strong> Allow kafka-twin to read topic settings, offsets, and records on both clusters and write to the twin. Grant <code>Create</code> for topic creation and <code>Delete</code> for trimming.</li>
+          <li><strong>Reserved key.</strong> A source record with the key <code>__kafka_twin_filler__</code> stops replication. Twin consumers should skip <a href="#fillers">filler records</a> with this key.</li>
+          <li><strong>Transactions.</strong> kafka-twin reads uncommitted data and copies aborted records as ordinary records. Keep consumers that require transactional visibility on the source.</li>
+        </ul>
+      </section>
+
+      <section id="quick-start">
+        <h2>Quick start</h2>
+        <h3>1. Create <code>twin.yaml</code></h3>
+        <p>Replace the broker addresses and <code>orders</code> with your own values. This example enables <a href="#tls">TLS</a> with system trust and changes two <a href="#replication">replication defaults</a>: create topics explicitly and stop if any topic is ineligible.</p>
+        <pre><code>source:
+  brokers: [source.example.org:9093]
+  tls: {enabled: true}
+destination:
+  brokers: [twin.example.org:9093]
+  tls: {enabled: true}
+topics: [orders]
+replication:
+  create: false
+  mismatch: fail
+  paddingpercent: 0</code></pre>
+
+        <h3>2. Check both clusters</h3>
+        <pre><code>kafka-twin check-topics -c twin.yaml</code></pre>
+        <p>Review the cluster IDs, topics, and <a href="#topic-checks">proposed actions</a>. If the topic exists, skip step 3. Resolve failures and review planned trims. For <code>seed</code>, follow the <a href="#seeding">large-offset example</a>.</p>
+
+        <h3>3. Create a missing topic</h3>
+        <p>Preview the <a href="#placement">replica placement</a> and settings:</p>
+        <pre><code>kafka-twin create-topics -c twin.yaml --dry-run</code></pre>
+        <p>Once you approve the plan, create the topic and check it again:</p>
+        <pre><code>kafka-twin create-topics -c twin.yaml
+kafka-twin check-topics -c twin.yaml</code></pre>
+
+        <h3>4. Start replication</h3>
+        <pre><code>kafka-twin serve -c twin.yaml --report-interval 10s</code></pre>
+        <p>Leave this running. In the <code>copied</code> report, <code>lag=0</code> means the twin has caught up.</p>
+
+        <h3 id="verify">5. Verify in another terminal</h3>
+        <p>Run this read-only check from the same directory. It uses a separate metrics port.</p>
+        <pre><code>KAFKA_TWIN_METRICS_LISTEN=localhost:9112 \
+  kafka-twin verify -c twin.yaml --report-interval 10s</code></pre>
+        <p>Check for skipped topics. Look for <code>verified ok</code> with <code>messages</code> above zero. Both commands run until <a href="#handoff">stopped</a>.</p>
+      </section>
+
+      <section id="topic-checks">
+        <h2>Read the topic report</h2>
+        <p><code>check-topics</code> reads both clusters without changing them. Check each topic, even when the command succeeds. A missing destination topic can still produce a successful exit.</p>
+        <pre><samp>topic orders: eligible
+  partition 0: S=0 H=3 E=3 D=0 Ht=3 T=3 -&gt; verify (content verification passed)</samp></pre>
+        <p>For the source and twin respectively, <code>S</code> and <code>D</code> are the first retained offsets, <code>H</code> and <code>Ht</code> the high watermarks, and <code>E</code> and <code>T</code> the next append positions. Here both logs end just after offset 2.</p>
+        <table>
+          <thead><tr><th scope="col">Report</th><th scope="col">Action</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">ready</th><td>Start <code>serve</code> at the target offset.</td></tr>
+            <tr><th scope="row">verify</th><td>The most recent records matched. Resume at <code>T</code>.</td></tr>
+            <tr><th scope="row">wait</th><td>Let replicas catch up, then recheck. If this persists, check broker health.</td></tr>
+            <tr><th scope="row">pad / finish trim</th><td>Confirm the history below the target can be removed.</td></tr>
+            <tr><th scope="row">seed</th><td>The gap exceeds the padding limit. <a href="#seeding">Initialize an empty twin at the source offsets</a>.</td></tr>
+            <tr><th scope="row">refuse</th><td>Keep the writer stopped. Investigate the reported failure.</td></tr>
+          </tbody>
+        </table>
+        <h3>Topic requirements</h3>
+        <p>Match partition counts. On the twin, use <code>message.timestamp.type=CreateTime</code>, a <code>max.message.bytes</code> at least as large as the source’s, and enough replicas for <code>min.insync.replicas</code>. Keep the required history at least as long as on the source.</p>
+
+        <h3 id="padding">Padding and trimming</h3>
+        <p>When the twin is behind the target, kafka-twin writes temporary fillers to reach it, then trims the older records. Trimming requires <code>delete</code> in <code>cleanup.policy</code>.</p>
+        <aside class="warning"><strong>Trimming removes all twin records below the target.</strong> Keep <code>paddingpercent: 0</code> for all retained source history. Higher percentages skip part of that history and can advance the target as new records arrive.</aside>
+        <p id="fillers">Fillers also occupy offsets left by compaction or transaction markers. Filter by the reserved key <code>__kafka_twin_filler__</code>. Filtering all null values would also discard application tombstones.</p>
+      </section>
+
+      <section id="seeding">
+        <h2>Example: start at offset 75 billion</h2>
+        <p>A reporting service needs the latest 10% of the <code>orders</code> backlog. Partition 0 holds one million records starting at offset 75,000,000,000. Restoring this offset on an empty twin avoids writing 75 billion fillers.</p>
+        <figure>
+          <div class="tracks offset-chart" aria-hidden="true">
+            <div class="axis">
+              <span>First retained<b>75,000,000,000</b></span>
+              <span>End (exclusive)<b>75,001,000,000</b></span>
+            </div>
+            <b>Source</b><div class="bar retained">1,000,000 retained records</div>
+            <b>Padding</b><div class="bar fillers">90% · 900,000 fillers</div><div class="bar tail"></div>
+            <b>Twin</b><div class="bar trimmed">Trimmed</div><div class="bar tail copied">10%</div>
+            <div class="boundary">Copy from <b>75,000,900,000</b></div>
+          </div>
+          <figcaption>At 90% padding, <code>serve</code> writes and trims 900,000 fillers, then copies 100,000 records starting at 75,000,900,000. The percentage applies to each partition’s retained offset range.</figcaption>
+        </figure>
+
+        <h3>1. Create the empty twin topic</h3>
+        <p>Save the <a href="#quick-start">quick start</a> configuration as <code>orders.yaml</code> and set <code>paddingpercent: 90</code> under <code>replication</code>. Use <code>0</code> for all retained history. This example uses two three-broker clusters and <code>cleanup.policy=delete</code>.</p>
+        <p>Leave the source online. Stop all writers to the twin and keep them stopped throughout the restore.</p>
+        <pre><code>kafka-twin create-topics -c orders.yaml
+kafka-twin check-topics -c orders.yaml --placement plan.json</code></pre>
+        <p>Expect <code>seed (padding cap exceeded)</code>: the gap exceeds the default 10,000,000 fillers. The check exits nonzero but still writes <code>plan.json</code>. Resolve any other failures before continuing.</p>
+
+        <h3>2. Save the source offsets</h3>
+        <pre><code>kafka-twin backup-offsets -c orders.yaml --out offsets.tar</code></pre>
+        <p>The archive saves each partition’s first retained offset. For partition 0, confirm <code>start 75000000000</code>.</p>
+
+        <h3>3. Restore every twin replica offline</h3>
+        <p><strong>Stop all destination brokers.</strong> Copy the same <code>offsets.tar</code>, <code>plan.json</code>, and <code>orders.yaml</code> to each assigned broker. Run as the Kafka service account on each host, substituting its broker ID and log directories:</p>
+        <pre><code>kafka-twin restore-offsets -c orders.yaml --from offsets.tar \
+  --placement plan.json --node 3 --log-dirs /var/lib/kafka/data</code></pre>
+        <p>Here the other replicas are on brokers 4 and 5. Repeat with <code>--node 4</code> and <code>--node 5</code> on those hosts. If a replica contains data, stop and investigate. <code>--force</code> replaces local history.</p>
+
+        <h3>4. Check the remaining gap and start replication</h3>
+        <p>Restart the twin brokers after all replicas are restored. Wait for every replica to be in sync, then run:</p>
+        <pre><code>kafka-twin check-topics -c orders.yaml</code></pre>
+        <p>With unchanged offsets, expect <code>pad (900000 fillers, then trim to 75000900000)</code>. If the gap still exceeds the cap, lower <code>paddingpercent</code> and recheck. Once you approve the trim, start one writer:</p>
+        <pre><code>kafka-twin serve -c orders.yaml --report-interval 10s</code></pre>
+        <p>Watch for <code>lag=0</code>, then <a href="#verify">verify the copied range</a> using <code>orders.yaml</code>.</p>
+      </section>
+
+      <section id="monitoring">
+        <h2>Monitor replication</h2>
+        <p><code>serve</code> reports records acknowledged by the twin. <code>verify</code> compares keys, values, and ordered headers at matching offsets, starting at the first shared position at or above the padding target. It allows timestamp differences.</p>
+        <table>
+          <thead><tr><th scope="col">Log message</th><th scope="col">What it means</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">padding progress</th><td><code>gap</code> counts fillers still needed. Copying can remain after the gap reaches zero.</td></tr>
+            <tr><th scope="row">copied</th><td><code>messages</code> counts records copied this interval. If <code>lag</code> keeps growing, check broker health and write latency.</td></tr>
+            <tr><th scope="row">verified ok</th><td>All records compared this interval matched. <code>messages=0</code> means none were compared.</td></tr>
+            <tr><th scope="row">mismatch found</th><td>Save the topic, partition, and first and last affected offsets. Investigate before moving consumers.</td></tr>
+            <tr><th scope="row">verification range expired</th><td>Retention removed records before comparison. Later success reports exclude that range.</td></tr>
+          </tbody>
+        </table>
+        <p><strong>Prometheus:</strong> <code>serve</code>, <code>catchup</code>, and <code>verify</code> use <code>http://localhost:9111/metrics</code> by default. Give concurrent processes separate ports or set <code>KAFKA_TWIN_METRICS_ENABLED=false</code> to disable the listener.</p>
+      </section>
+
+      <section id="handoff">
+        <h2>Restarts and failover</h2>
+        <p><strong>Stop safely.</strong> Press <kbd>Ctrl+C</kbd> or send <code>SIGTERM</code> once. Wait for the process to exit. If the old writer is unreachable, block its access to the twin before starting another.</p>
+        <p><strong>Restart.</strong> Run <code>check-topics</code>. If <code>T &gt; E</code>, keep writers stopped and pause twin consumers. Check for another producer, source truncation, or a recreated topic. Once the checks pass, restart <code>serve</code> with the same configuration.</p>
+        <h3 id="consumers">Move consumers to the twin</h3>
+        <ol>
+          <li>Pause source consumers and record the next offset for each partition.</li>
+          <li>Confirm the twin has caught up, retains the required records, and passed verification for that range.</li>
+          <li>Point consumers to the twin and set their saved offsets with your Kafka tools or application. Resume and check the first records.</li>
+        </ol>
+      </section>
+
+      <section id="configuration">
+        <h2>Configuration</h2>
+        <p>Pass the YAML file with <code>-c</code> or <code>--config</code>. <strong>Environment variables override YAML.</strong> Restart to apply changes.</p>
+        <p>Broker and topic overrides replace the full list. Use commas without spaces: <code>KAFKA_TWIN_TOPICS=orders,billing</code>.</p>
+        <p class="config-links">
+          <a href="#placement">Brokers &amp; topics</a>
+          <a href="#tls">TLS</a>
+          <a href="#replication">Replication</a>
+          <a href="#logging">Logs &amp; metrics</a>
+          <a href="#fetch">Fetches</a>
+          <a href="#producer">Producer</a>
+        </p>
+
+        <h3 id="placement">Brokers, topics, and replica placement</h3>
+        <table aria-labelledby="placement">
+          <thead><tr><th scope="col">YAML key / environment variable</th><th scope="col">Default</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>source.brokers</code><code class="env">KAFKA_TWIN_SOURCE_BROKERS</code></th>
+              <td>Required</td><td>Source bootstrap addresses (<code>host:port</code>).</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>destination.brokers</code><code class="env">KAFKA_TWIN_DESTINATION_BROKERS</code></th>
+              <td>Required</td><td>Twin bootstrap addresses (<code>host:port</code>).</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>topics</code><code class="env">KAFKA_TWIN_TOPICS</code></th>
+              <td>Required</td><td>Names or full-name regular expressions, e.g. <code>['orders-.*', 'events\.eu']</code>. Excludes internal topics.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>nodes</code><small>YAML only</small></th>
+              <td><code>[]</code></td><td>One-to-one mapping from source broker IDs (<code>from</code>) to twin broker IDs (<code>to</code>) for replica placement.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>With no map, kafka-twin pairs brokers by ascending ID when broker counts match. If counts differ, <code>serve</code> and <code>catchup</code> use <a href="#replication"><code>replication.factor</code></a> for new topics. <code>create-topics</code> then requires an explicit map.</p>
+        <p>Map every source replica. IDs must be unique on each side and nonnegative. An omitted ID defaults to <code>0</code>.</p>
+        <pre><code>nodes: [{from: 0, to: 3}, {from: 1, to: 4}, {from: 2, to: 5}]</code></pre>
+        <p><code>ping</code> needs no topics. <code>backup-offsets</code> uses only source brokers and accepts <code>--topics</code> to override the list. <code>restore-offsets</code> runs offline with the archive and either <code>nodes</code> or <code>--placement</code>.</p>
+
+        <h3 id="tls">TLS and mutual TLS</h3>
+        <p>Omit <code>tls</code> for plaintext. For mutual TLS, set both <code>cert</code> and <code>key</code>. SASL is unsupported.</p>
+        <table aria-labelledby="tls">
+          <thead><tr><th scope="col">YAML key / environment variable</th><th scope="col">Default</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row">
+                <code>source.tls.enabled</code><code class="env">KAFKA_TWIN_SOURCE_TLS_ENABLED</code>
+                <code>destination.tls.enabled</code><code class="env">KAFKA_TWIN_DESTINATION_TLS_ENABLED</code>
+              </th>
+              <td><code>false</code></td><td>Use TLS 1.2 or newer for every connection to this cluster. All other TLS settings require <code>true</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                <code>source.tls.ca</code><code class="env">KAFKA_TWIN_SOURCE_TLS_CA</code>
+                <code>destination.tls.ca</code><code class="env">KAFKA_TWIN_DESTINATION_TLS_CA</code>
+              </th>
+              <td><code>""</code></td><td>Path to a PEM CA bundle that replaces the system trust store for this cluster. Leave empty to use system roots.</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                <code>source.tls.cert</code><code class="env">KAFKA_TWIN_SOURCE_TLS_CERT</code>
+                <code>destination.tls.cert</code><code class="env">KAFKA_TWIN_DESTINATION_TLS_CERT</code>
+              </th>
+              <td><code>""</code></td><td>Path to the PEM client certificate for mutual TLS.</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                <code>source.tls.key</code><code class="env">KAFKA_TWIN_SOURCE_TLS_KEY</code>
+                <code>destination.tls.key</code><code class="env">KAFKA_TWIN_DESTINATION_TLS_KEY</code>
+              </th>
+              <td><code>""</code></td><td>Path to the matching PEM private key.</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                <code>source.tls.servername</code><code class="env">KAFKA_TWIN_SOURCE_TLS_SERVERNAME</code>
+                <code>destination.tls.servername</code><code class="env">KAFKA_TWIN_DESTINATION_TLS_SERVERNAME</code>
+              </th>
+              <td><code>""</code></td><td>Override the name used for SNI and certificate verification. By default, each broker’s hostname is used.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>Example under <code>source</code> or <code>destination</code> for mutual TLS with a private CA:</p>
+        <pre><code>  tls:
+    enabled: true
+    ca: /etc/kafka-twin/ca.pem
+    cert: /etc/kafka-twin/client.pem
+    key: /etc/kafka-twin/client.key</code></pre>
+
+        <h3 id="replication">Replication</h3>
+        <p>These settings control <code>serve</code> and <code>catchup</code>. The <a href="#quick-start">quick start</a> sets <code>create: false</code> and <code>mismatch: fail</code> so you can review missing or ineligible topics before replication.</p>
+        <table aria-labelledby="replication">
+          <thead><tr><th scope="col">YAML key / environment variable</th><th scope="col">Default</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>replication.create</code><code class="env">KAFKA_TWIN_REPLICATION_CREATE</code></th>
+              <td><code>true</code></td><td>Create missing twin topics automatically. The explicit <code>create-topics</code> command works with either value.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.factor</code><code class="env">KAFKA_TWIN_REPLICATION_FACTOR</code></th>
+              <td><code>1</code></td><td>Replicas per partition for <a href="#placement">automatic placement</a> only. Minimum 1. Raised to the source’s <code>min.insync.replicas</code> if needed.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.mismatch</code><code class="env">KAFKA_TWIN_REPLICATION_MISMATCH</code></th>
+              <td><code>skip</code></td><td><code>skip</code> warns and excludes ineligible topics. <code>fail</code> stops the run. Both stop if no topics qualify.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.padding</code><code class="env">KAFKA_TWIN_REPLICATION_PADDING</code></th>
+              <td><code>10000000</code></td><td>Maximum fillers per partition per padding pass. Set <code>0</code> for unlimited padding.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.paddingpercent</code><code class="env">KAFKA_TWIN_REPLICATION_PADDINGPERCENT</code></th>
+              <td><code>0</code></td><td>Whole percentage of retained source offsets to skip, from <code>0</code> (start) to <code>100</code> (end). Both <code>50</code> and <code>50%</code> work. Also sets the lower bound for <code>verify</code>. Review <a href="#padding">trimming</a> first.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.workers</code><code class="env">KAFKA_TWIN_REPLICATION_WORKERS</code></th>
+              <td><code>4</code></td><td>Streaming workers for <code>serve</code>. Each handles whole topics with its own consumer and producer. Minimum 1.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.padworkers</code><code class="env">KAFKA_TWIN_REPLICATION_PADWORKERS</code></th>
+              <td><code>4</code></td><td>Maximum concurrent padding jobs across the process, including recovery. Minimum 1.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.buffer.partition</code><code class="env">KAFKA_TWIN_REPLICATION_BUFFER_PARTITION</code></th>
+              <td><code>256</code></td><td>Maximum source records queued per partition during streaming. Minimum 1.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>replication.buffer.poll</code><code class="env">KAFKA_TWIN_REPLICATION_BUFFER_POLL</code></th>
+              <td><code>500</code></td><td>Maximum records returned per consumer poll in <code>serve</code> and <code>verify</code>. Minimum 1.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="logging">Logging and metrics</h3>
+        <table aria-labelledby="logging">
+          <thead><tr><th scope="col">YAML key / environment variable</th><th scope="col">Default</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>log.level</code><code class="env">KAFKA_TWIN_LOG_LEVEL</code></th>
+              <td><code>info</code></td><td>Minimum severity: <code>debug</code>, <code>info</code>, <code>warn</code>, or <code>error</code>. Progress reports use <code>info</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>log.format</code><code class="env">KAFKA_TWIN_LOG_FORMAT</code></th>
+              <td><code>text</code></td><td>Log output format: <code>text</code> or <code>json</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>metrics.enabled</code><code class="env">KAFKA_TWIN_METRICS_ENABLED</code></th>
+              <td><code>true</code></td><td>Expose Prometheus metrics over HTTP at <code>/metrics</code> for <code>serve</code>, <code>catchup</code>, and <code>verify</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>metrics.listen</code><code class="env">KAFKA_TWIN_METRICS_LISTEN</code></th>
+              <td><code>localhost:9111</code></td><td>Listener address (<code>host:port</code>). A busy port stops the command. Use a separate port for each process.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="fetch">Source fetches</h3>
+        <p><code>verify</code> uses these settings for both clusters. Specify byte counts as integers.</p>
+        <table aria-labelledby="fetch">
+          <thead><tr><th scope="col">YAML key / environment variable</th><th scope="col">Default</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>source.fetch.minbytes</code><code class="env">KAFKA_TWIN_SOURCE_FETCH_MINBYTES</code></th>
+              <td><code>1</code></td><td>Bytes the broker waits to collect before replying, from 1 to <code>maxbytes</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>source.fetch.maxwait</code><code class="env">KAFKA_TWIN_SOURCE_FETCH_MAXWAIT</code></th>
+              <td><code>250ms</code></td><td>Maximum wait for <code>minbytes</code>. Use a positive duration in whole milliseconds, e.g. <code>500ms</code> or <code>1s</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>source.fetch.maxbytes</code><code class="env">KAFKA_TWIN_SOURCE_FETCH_MAXBYTES</code></th>
+              <td><code>52428800</code></td><td>Bytes requested per broker per fetch, from 1 byte to 1 GiB.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>source.fetch.partitionbytes</code><code class="env">KAFKA_TWIN_SOURCE_FETCH_PARTITIONBYTES</code></th>
+              <td><code>10485760</code></td><td>Bytes requested per partition per fetch, from 1 to <code>maxbytes</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="producer">Destination producer</h3>
+        <table aria-labelledby="producer">
+          <thead><tr><th scope="col">YAML key / environment variable</th><th scope="col">Default</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>destination.producer.compression</code><code class="env">KAFKA_TWIN_DESTINATION_PRODUCER_COMPRESSION</code></th>
+              <td><code>zstd</code></td><td>Compression for copied records and fillers: <code>zstd</code>, <code>lz4</code>, <code>snappy</code>, or <code>none</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>destination.producer.compressionlevel</code><code class="env">KAFKA_TWIN_DESTINATION_PRODUCER_COMPRESSIONLEVEL</code></th>
+              <td>Unset</td><td>Optional integer: <code>zstd</code> 1–22 (standard preset if omitted) or <code>lz4</code> 0–9 (fast if omitted). Omit for <code>snappy</code> and <code>none</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>destination.producer.batchbytes</code><code class="env">KAFKA_TWIN_DESTINATION_PRODUCER_BATCHBYTES</code></th>
+              <td><code>1048576</code></td><td>Target uncompressed batch size, from 512 bytes to 1 GiB. Larger records travel individually.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>destination.producer.bufferedrecords</code><code class="env">KAFKA_TWIN_DESTINATION_PRODUCER_BUFFEREDRECORDS</code></th>
+              <td><code>50000</code></td><td>Maximum records buffered per producer. Also limits fillers per batch. Minimum 1.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="commands">
+        <h2>Command reference</h2>
+        <p>Run <code>kafka-twin &lt;command&gt; --help</code> for available options.</p>
+        <table>
+          <thead><tr><th scope="col">Command</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>ping</code></th><td>Check both Kafka connections. No topic selection is required.</td></tr>
+            <tr><th scope="row"><code>check-topics</code></th><td>Preview eligibility and proposed actions without writing.</td></tr>
+            <tr><th scope="row"><code>create-topics</code></th><td>Create missing twin topics. Existing topics stay unchanged.</td></tr>
+            <tr><th scope="row"><code>serve</code></th><td>Align partitions and continuously copy records.</td></tr>
+            <tr><th scope="row"><code>verify</code></th><td>Compare both clusters continuously, read-only.</td></tr>
+            <tr><th scope="row"><code>catchup</code></th><td>Pad and trim only. Stop it and wait for exit before starting <code>serve</code>.</td></tr>
+            <tr><th scope="row"><code>backup-offsets</code></th><td>Save starting offsets for an <a href="#seeding">empty twin</a>. Excludes records and group commits.</td></tr>
+            <tr><th scope="row"><code>restore-offsets</code></th><td>Initialize replicas on stopped twin brokers. <code>--force</code> replaces local history.</td></tr>
+            <tr><th scope="row"><code>version</code></th><td>Show the installed version.</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <footer><span>kafka-twin user guide</span><a href="#top">Back to top ↑</a></footer>
+    </main>
+  </div>
+
+  <script>
+    const printButton = document.querySelector('#print');
+    printButton.hidden = false;
+    printButton.addEventListener('click', () => window.print());
+
+    // Let long keys and overrides wrap at separators without changing copied text.
+    for (const name of document.querySelectorAll('#configuration th code')) {
+      const parts = name.textContent.split(/(?<=[._])/);
+      name.replaceChildren(...parts.flatMap(part => [part, document.createElement('wbr')]));
+    }
+
+    for (const code of document.querySelectorAll('pre code')) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Copy';
+      button.setAttribute('aria-live', 'polite');
+      let reset;
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          button.textContent = 'Copied';
+        } catch {
+          window.getSelection().selectAllChildren(code);
+          button.textContent = 'Selected';
+        }
+        clearTimeout(reset);
+        reset = setTimeout(() => { button.textContent = 'Copy'; }, 2200);
+      });
+      code.after(button);
+    }
+
+    const contents = document.querySelector('nav details');
+    const narrow = matchMedia('(max-width: 54rem)');
+    const fitContents = () => { contents.open = !narrow.matches; };
+    fitContents();
+    narrow.addEventListener('change', fitContents);
+    contents.addEventListener('click', event => {
+      if (narrow.matches && event.target.closest('a')) contents.open = false;
+    });
+
+    const links = Array.from(contents.querySelectorAll('a'));
+    const sections = links.map(link => document.querySelector(link.hash));
+    let active;
+    function markSection() {
+      const end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const index = sections.findIndex(section => section.getBoundingClientRect().top > 90);
+      const current = links[end || index < 0 ? links.length - 1 : Math.max(0, index - 1)];
+      if (active === current) return;
+      if (active) active.removeAttribute('aria-current');
+      current.setAttribute('aria-current', 'location');
+      active = current;
+    }
+    window.addEventListener('scroll', markSection, {passive: true});
+    window.addEventListener('resize', markSection);
+    markSection();
+  </script>
+</body>
+</html>
