@@ -360,7 +360,7 @@
     <main>
       <section id="overview">
         <h1>Replicate Kafka topics</h1>
-        <p class="lead">kafka-twin copies records from a source Kafka cluster to a second cluster, the <strong>twin</strong>. Each record keeps its topic name, partition, and offset.</p>
+        <p class="lead">kafka-twin copies records from a source Kafka cluster to a second cluster, the <strong>twin</strong>. Each record keeps its partition and offset. Topic names stay the same unless you set a <a href="#prefix">destination prefix</a>.</p>
         <figure>
           <div class="tracks" aria-hidden="true">
             <div class="track-title">orders &nbsp;/&nbsp; partition 0</div>
@@ -480,9 +480,10 @@ kafka-twin check-topics -c orders.yaml --placement plan.json</code></pre>
 
         <h3>2. Save the source offsets</h3>
         <pre><code>kafka-twin backup-offsets -c orders.yaml --out offsets.tar</code></pre>
-        <p>The archive saves each partition’s first retained offset. For partition 0, confirm <code>start 75000000000</code>.</p>
+        <p>The archive saves source topic names and each partition’s first retained offset. For partition 0, confirm <code>start 75000000000</code>.</p>
 
         <h3>3. Restore every twin replica offline</h3>
+        <p>If you set a <a href="#prefix">prefix</a>, use the same value as in <code>check-topics</code>. The restore command checks it against the placement plan and applies it to the twin’s replica directories and checkpoints.</p>
         <p><strong>Stop all destination brokers.</strong> Copy the same <code>offsets.tar</code>, <code>plan.json</code>, and <code>orders.yaml</code> to each assigned broker. Run as the Kafka service account on each host, substituting its broker ID and log directories:</p>
         <pre><code>kafka-twin restore-offsets -c orders.yaml --from offsets.tar \
   --placement plan.json --node 3 --log-dirs /var/lib/kafka/data</code></pre>
@@ -516,11 +517,12 @@ kafka-twin check-topics -c orders.yaml --placement plan.json</code></pre>
         <h2>Restarts and failover</h2>
         <p><strong>Stop safely.</strong> Press <kbd>Ctrl+C</kbd> or send <code>SIGTERM</code> once. Wait for the process to exit. If the old writer is unreachable, block its access to the twin before starting another.</p>
         <p><strong>Restart.</strong> Run <code>check-topics</code>. If <code>T &gt; E</code>, keep writers stopped and pause twin consumers. Check for another producer, source truncation, or a recreated topic. Once the checks pass, restart <code>serve</code> with the same configuration.</p>
+        <p><strong>After an out-of-memory kill.</strong> Enable the <a href="#memoryguard">memory guard</a> before the next incident to let the command restart with smaller buffers. Check the kernel or container logs to confirm why the process stopped.</p>
         <h3 id="consumers">Move consumers to the twin</h3>
         <ol>
           <li>Pause source consumers and record the next offset for each partition.</li>
           <li>Confirm the twin has caught up, retains the required records, and passed verification for that range.</li>
-          <li>Point consumers to the twin and set their saved offsets with your Kafka tools or application. Resume and check the first records.</li>
+          <li>Point consumers to the twin and subscribe to the destination topic names, including any prefix. Apply the saved offsets to those topics with your Kafka tools or application. Resume and check the first records.</li>
         </ol>
       </section>
 
@@ -533,6 +535,7 @@ kafka-twin check-topics -c orders.yaml --placement plan.json</code></pre>
           <a href="#tls">TLS</a>
           <a href="#replication">Replication</a>
           <a href="#logging">Logs &amp; metrics</a>
+          <a href="#memoryguard">Memory guard</a>
           <a href="#fetch">Fetches</a>
           <a href="#producer">Producer</a>
         </p>
@@ -551,7 +554,11 @@ kafka-twin check-topics -c orders.yaml --placement plan.json</code></pre>
             </tr>
             <tr>
               <th scope="row"><code>topics</code><code class="env">KAFKA_TWIN_TOPICS</code></th>
-              <td>Required</td><td>Names or full-name regular expressions, e.g. <code>['orders-.*', 'events\.eu']</code>. Excludes internal topics.</td>
+              <td>Required</td><td>Source names or full-name regular expressions, e.g. <code>['orders-.*', 'events\.eu']</code>. Excludes internal topics.</td>
+            </tr>
+            <tr id="prefix">
+              <th scope="row"><code>prefix</code><code class="env">KAFKA_TWIN_PREFIX</code></th>
+              <td><code>""</code></td><td>String prepended to each selected source name on the twin. Include any separator you want. Use ASCII letters, digits, dots, underscores, or hyphens. The complete name can have up to 249 characters. The destination topic cannot be an internal Kafka topic.</td>
             </tr>
             <tr>
               <th scope="row"><code>nodes</code><small>YAML only</small></th>
@@ -559,6 +566,10 @@ kafka-twin check-topics -c orders.yaml --placement plan.json</code></pre>
             </tr>
           </tbody>
         </table>
+        <p>To copy <code>orders</code> to <code>alpha-orders</code>, set these two keys at the top level of your configuration.</p>
+        <pre><code>topics: [orders]
+prefix: "alpha-"</code></pre>
+        <p>Run <code>check-topics</code> to confirm the mapping. Use the same prefix for <code>create-topics</code>, <code>catchup</code>, <code>serve</code>, and <code>verify</code>. Changing the prefix selects different destination topics and leaves the previous ones in place. Prometheus topic labels and verification warnings use source names.</p>
         <p>With no map, kafka-twin pairs brokers by ascending ID when broker counts match. If counts differ, <code>serve</code> and <code>catchup</code> use <a href="#replication"><code>replication.factor</code></a> for new topics. <code>create-topics</code> then requires an explicit map.</p>
         <p>Map every source replica. IDs must be unique on each side and nonnegative. An omitted ID defaults to <code>0</code>.</p>
         <pre><code>nodes: [{from: 0, to: 3}, {from: 1, to: 4}, {from: 2, to: 5}]</code></pre>
@@ -679,6 +690,33 @@ kafka-twin check-topics -c orders.yaml --placement plan.json</code></pre>
             </tr>
           </tbody>
         </table>
+
+        <h3 id="memoryguard">Memory guard</h3>
+        <p>Enable this option to reduce memory use temporarily after an abrupt exit. Use a separate writable directory for each independent instance. In a container, mount it on persistent storage so the next process can read it.</p>
+        <table aria-labelledby="memoryguard">
+          <thead><tr><th scope="col">YAML key / environment variable</th><th scope="col">Default</th><th scope="col">Purpose</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>memoryguard.enabled</code><code class="env">KAFKA_TWIN_MEMORYGUARD_ENABLED</code></th>
+              <td><code>false</code></td><td>Track unexpected exits for <code>serve</code>, <code>catchup</code>, and <code>verify</code>. When off, the guard reads and writes nothing.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>memoryguard.statedir</code><code class="env">KAFKA_TWIN_MEMORYGUARD_STATEDIR</code></th>
+              <td><code>/var/lib/kafka-twin</code></td><td>Directory for <code>serve.json</code>, <code>catchup.json</code>, and <code>verify.json</code>. Each command uses only its own file.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>memoryguard.grace</code><code class="env">KAFKA_TWIN_MEMORYGUARD_GRACE</code></th>
+              <td><code>10m</code></td><td>Minimum time to use reduced limits after a recent unexpected exit. Use a positive duration.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>memoryguard.updateinterval</code><code class="env">KAFKA_TWIN_MEMORYGUARD_UPDATEINTERVAL</code></th>
+              <td><code>30s</code></td><td>Time between heartbeat updates and memory samples. Use a positive duration.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>Each command saves a running marker, a heartbeat, and the latest memory sample. A normal stop or handled error clears the marker. An abrupt exit, including a manual <code>SIGKILL</code>, leaves it set. The next start uses reduced limits if the heartbeat is no older than the longer of the grace period and three update intervals. A missing, stale, or unreadable file allows a normal start. File errors produce a warning and the command continues.</p>
+        <p>While <code>kafka_twin_memoryguard_active</code> is <code>1</code>, the command halves fetch sizes, poll and queue limits, verification buffers, application batch targets, records per submission, and concurrent padding jobs where applicable. Minimums still apply. Large individual records can still pass. Replication positions and durability stay the same. Throughput can drop, and memory use can still exceed the available space.</p>
+        <p>On Linux, the guard samples resident memory and checks cgroup v2 memory usage. When the grace period ends, the configured limits return automatically if usage is below 85% of every visible finite limit. Otherwise the guard checks again each update interval. Without a readable finite limit, recovery uses the timer alone. High memory use during a normal run never activates the guard.</p>
 
         <h3 id="fetch">Source fetches</h3>
         <p><code>verify</code> uses these settings for both clusters. Specify byte counts as integers.</p>

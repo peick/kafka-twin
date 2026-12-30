@@ -1,9 +1,10 @@
 # kafka-twin
 
 kafka-twin copies Kafka records from a source cluster to a second cluster,
-the **twin**, preserving each record’s topic, partition, and offset. A record
-at offset `42` in partition `3` of `orders` has the same address on both
-clusters.
+the **twin**, preserving each record’s partition and offset. Topic names
+stay the same by default. With `prefix: "alpha-"`, a record at offset `42`
+in partition `3` of `orders` appears at offset `42` in partition `3` of
+`alpha-orders` on the twin.
 
 Consumers can use the same offsets on the twin without translation.
 Consumer group commits stay on the original cluster, so save and apply
@@ -35,7 +36,7 @@ and run `verify` before moving production traffic.
 ## Comparison with other Kafka replication tools
 
 If your application stores `(topic, partition, offset)` in a database,
-preserving record offsets lets it reuse those references on the twin.
+it can reuse those references on the twin after applying any topic prefix.
 Synchronizing where a consumer group resumes is a separate capability.
 
 | Tool | Deployment | Record offsets on the destination | Consumer group offsets |
@@ -78,6 +79,10 @@ replication:
   mismatch: fail
 ```
 
+To use `alpha-orders` on the twin, add `prefix: "alpha-"` alongside
+`topics` or set `KAFKA_TWIN_PREFIX=alpha-`. Keep `orders` in the source
+selector. Use the same prefix when checking, replicating, and verifying.
+
 Check connectivity and review the proposed actions without writing to either
 cluster:
 
@@ -104,3 +109,23 @@ KAFKA_TWIN_METRICS_LISTEN=localhost:9112 ./kafka-twin verify -c twin.yaml --repo
 See the user guide for topic creation, filler records, and failover steps.
 kafka-twin reads uncommitted data and copies aborted records as ordinary
 records. Keep consumers that require transactional visibility on the source.
+
+## Restart after an unexpected exit
+
+If a process runs out of memory, the next start can use smaller buffers
+and fewer concurrent padding jobs. The optional [memory guard](https://peick.github.io/kafka-twin/#memoryguard)
+is off by default. To enable it, add this section to `twin.yaml` and give
+each instance its own persistent, writable directory:
+
+```yaml
+memoryguard:
+  enabled: true
+  statedir: /var/lib/kafka-twin
+  grace: 10m
+  updateinterval: 30s
+```
+
+`serve`, `catchup`, and `verify` track abrupt exits independently. A manual
+`SIGKILL` can also trigger reduced limits. The configured limits return
+automatically after the grace period. If Linux reports cgroup memory usage
+of 85% or more, the guard waits for it to drop below 85%.
